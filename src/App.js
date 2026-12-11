@@ -15,6 +15,8 @@ import SCPG from "./components/pages/SCPG";
 import SCEDP from "./components/pages/SCEDP";
 import Contact from "./components/pages/Contact";
 import HolidayCalendar from "./components/pages/HolidayCalendar";
+import Lms from "./components/pages/Lms";
+import Attendance from "./components/pages/Attendance";
 import UserLicenses from "./components/pages/userLicenses/UserLicenses";
 import UnderDevelopment from "./components/pages/drafts/UnderDevelopment";
 import AccessDenied from "./components/pages/accessRequest/AccessDenied";
@@ -58,6 +60,34 @@ function App() {
         />
 
         <Route
+          path="/leave-management" element={
+            <ProtectedRoute>
+              <Lms />
+            </ProtectedRoute>}
+        />
+
+        <Route
+          path="/attendance" element={
+            <ProtectedRoute>
+              <Attendance />
+            </ProtectedRoute>}
+        />
+
+        <Route
+          path="/hr/attendance" element={
+            <ProtectedRoute>
+              <Attendance />
+            </ProtectedRoute>}
+        />
+
+        <Route
+          path="/manager/attendance-approvals" element={
+            <ProtectedRoute>
+              <Attendance />
+            </ProtectedRoute>}
+        />
+
+        <Route
           path="/user-licenses" element={
             <ProtectedRoute>
               <UserLicenses />
@@ -71,5 +101,4 @@ function App() {
 }
 
 export default App;
-
 

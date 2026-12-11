@@ -19,6 +19,16 @@ function Navbar() {
   const adminPortalUrl = process.env.REACT_APP_ADMIN_PORTAL_URL;
   const cmsPortalUrl = process.env.REACT_APP_CMS_PORTAL_URL;
   const policyUrl = process.env.REACT_APP_POLICY_URL;
+  const roleText = [
+    userData?.role,
+    userData?.user_role,
+    userData?.user_type,
+    userData?.designation,
+    userData?.department,
+    ...(Array.isArray(userData?.roles) ? userData.roles : []),
+  ].filter(Boolean).join(" ").toLowerCase();
+  const canManageAttendance = /\b(hr|human resources|admin|administrator)\b/.test(roleText);
+  const canApproveAttendance = /\b(manager|approver|admin|administrator)\b/.test(roleText);
 
   const handleLogout = async () => {
     await logoutUser();
@@ -72,8 +82,32 @@ function Navbar() {
             {hrOpen && (
               <ul className="dropdown-menu tools-menu">
                 <li>
+                  <Link to="/attendance" className="tools-link">
+                    <span className="tools-label">My Attendance</span>
+                  </Link>
+                </li>
+                {canManageAttendance && (
+                  <li>
+                    <Link to="/hr/attendance" className="tools-link">
+                      <span className="tools-label">Attendance Management</span>
+                    </Link>
+                  </li>
+                )}
+                {canApproveAttendance && (
+                  <li>
+                    <Link to="/manager/attendance-approvals" className="tools-link">
+                      <span className="tools-label">Attendance Approvals</span>
+                    </Link>
+                  </li>
+                )}
+                <li>
                   <Link to="/holiday-calendar" target="_blank" className="tools-link">
                     <span className="tools-label">Holiday Calendar</span>
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/leave-management" target="_blank" className="tools-link">
+                    <span className="tools-label">Leave Management</span>
                   </Link>
                 </li>
                 <li>

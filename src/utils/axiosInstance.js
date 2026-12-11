@@ -8,7 +8,7 @@ const axiosInstance = axios.create({
     withCredentials: true,
 });
 
-const protectedPaths = ["/my-assets"];
+const protectedPaths = ["/my-assets", "/leave-management"];
 const silentAuthEndpoints = ["api/user/me", "auth/check.php?portal=default"];
 
 const isProtectedPath = (pathname) =>

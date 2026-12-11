@@ -50,9 +50,9 @@ function HolidayCalendar() {
 
         const normalizedData = apiData
           .map((item, index) => ({
-            id: item?.id ?? `${index}`,
-            title: item?.title || 'Holiday',
-            date: item?.date,
+            id: item?.holiday_id ?? `${index}`,
+            title: item?.holiday_name || 'Holiday',
+            date: item?.holiday_date,
             branches: normalizeBranchNames(item?.branches),
             description: item?.description || ''
           }))
