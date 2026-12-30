@@ -12,3 +12,7 @@ export const getVmsUserRole = () => {
 export const getUserLicenses = async () => {
     return await axiosInstance.get('api/user/licenses');
 }
+
+export const getUserRbac = () => {
+    return axiosInstance.get('api/user/role?type=me');
+}

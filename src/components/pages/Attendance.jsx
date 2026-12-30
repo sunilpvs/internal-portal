@@ -33,6 +33,13 @@ const currentDate = () => {
 const localDateString = (date = new Date()) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const responseBody = (response) => response?.data ?? {};
+const normalizeApprovalStatus = (value) => {
+  const normalized = String(value || "").trim().toUpperCase();
+  if (normalized === "P" || normalized === "PENDING") return "PENDING";
+  if (normalized === "A" || normalized === "APPROVED") return "APPROVED";
+  if (normalized === "R" || normalized === "REJECTED") return "REJECTED";
+  return normalized;
+};
 const listBody = (response) => {
   const body = responseBody(response);
   return Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : [];
@@ -155,9 +162,10 @@ function MarkDialog({ day, employeeId, onClose, onSaved }) {
 
 function ApprovalBanner({ approval }) {
   if (!approval) return <div className="attendance-banner attendance-banner-info">No attendance submission or approval exists for this month yet.</div>;
-  const state = String(approval.status || "").toLowerCase();
+  const status = normalizeApprovalStatus(approval.status);
+  const state = status.toLowerCase();
   return <div className={`attendance-banner attendance-banner-${state}`}>
-    <strong>{approval.status}</strong>
+    <strong>{status}</strong>
     <span>{approval.approver_name ? `Approver: ${approval.approver_name}` : "Attendance approval"}</span>
     {state === "approved" && <span>Locked, approved by manager.</span>}
     {state === "rejected" && approval.manager_comments && <span className="attendance-manager-comment">{approval.manager_comments}</span>}
@@ -522,9 +530,9 @@ function ApprovalReview({ id, onClose, onChanged }) {
     {loading ? <div className="attendance-loading">Loading review…</div> : record && <>
       <SummaryStrip summary={record.summary} />
       <ApprovalBanner approval={record.approval} />
-      {record.approval?.status === "PENDING" && !canApprove && <div className="attendance-banner attendance-banner-info">Available from {record.approval?.approvable_from || "the approval window"}.</div>}
+      {normalizeApprovalStatus(record.approval?.status) === "PENDING" && !canApprove && <div className="attendance-banner attendance-banner-info">Available from {record.approval?.approvable_from || "the approval window"}.</div>}
       <Timeline days={record.days || []} onMark={() => {}} readOnly />
-      {record.approval?.status === "PENDING" && <div className="attendance-review-actions">
+      {normalizeApprovalStatus(record.approval?.status) === "PENDING" && <div className="attendance-review-actions">
         <label className="attendance-field">Manager comments<textarea rows="3" value={comments} onChange={(event) => setComments(event.target.value)} placeholder="Required when rejecting" /></label>
         <button type="button" className="attendance-button attendance-button-primary" disabled={busy || !canApprove} onClick={() => act("approve")}>{busy ? "Working…" : "Approve"}</button>
         <button type="button" className="attendance-button attendance-button-danger" disabled={busy || !canApprove || !comments.trim()} onClick={() => act("reject")}>Reject</button>
@@ -554,7 +562,7 @@ function ManagerApprovals() {
     finally { setLoading(false); }
   }, [status, period]);
   useEffect(() => { load(); }, [load]);
-  const pending = requests.filter((row) => row.status === "PENDING");
+  const pending = requests.filter((row) => normalizeApprovalStatus(row.status) === "PENDING");
   const earliestOpening = pending.map((row) => row.approvable_from).filter(Boolean).sort()[0];
   const windowOpen = !pending.length || pending.every((row) => row.can_approve === true || row.can_approve === 1 || row.can_approve === "1");
   const bulkApprove = async () => {

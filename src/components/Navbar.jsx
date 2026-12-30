@@ -11,7 +11,7 @@ function Navbar() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [hrOpen, setHrOpen] = useState(false);
-  const { userData, isLoading } = useContext(AppContext);
+  const { userData, isLoading, rbac } = useContext(AppContext);
   const apiBaseUrl = `${(process.env.REACT_APP_API_BASE_URL || "").replace(/\/+$/, "")}/`;
   const authURL = `${apiBaseUrl}auth/auth.php`;
   const vmsPortalUrl = process.env.REACT_APP_VMS_PORTAL_URL;
@@ -19,16 +19,14 @@ function Navbar() {
   const adminPortalUrl = process.env.REACT_APP_ADMIN_PORTAL_URL;
   const cmsPortalUrl = process.env.REACT_APP_CMS_PORTAL_URL;
   const policyUrl = process.env.REACT_APP_POLICY_URL;
-  const roleText = [
-    userData?.role,
-    userData?.user_role,
-    userData?.user_type,
-    userData?.designation,
-    userData?.department,
-    ...(Array.isArray(userData?.roles) ? userData.roles : []),
-  ].filter(Boolean).join(" ").toLowerCase();
-  const canManageAttendance = /\b(hr|human resources|admin|administrator)\b/.test(roleText);
-  const canApproveAttendance = /\b(manager|approver|admin|administrator)\b/.test(roleText);
+  const permissions = Array.isArray(rbac?.permissions) ? rbac.permissions : [];
+  const can = (permission) => permissions.includes("*") || permissions.includes(permission);
+  const canManageAttendance = can("attendance.read.all");
+  const canApproveAttendance = canAny(["attendance.approve.assigned", "attendance.approve.all"]);
+
+  function canAny(requiredPermissions) {
+    return requiredPermissions.some(can);
+  }
 
   const handleLogout = async () => {
     await logoutUser();
@@ -84,6 +82,11 @@ function Navbar() {
                 <li>
                   <Link to="/attendance" className="tools-link">
                     <span className="tools-label">My Attendance</span>
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/financial-information" className="tools-link">
+                    <span className="tools-label">Financial Information</span>
                   </Link>
                 </li>
                 {canManageAttendance && (

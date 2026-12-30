@@ -62,6 +62,7 @@ test("shows leave-type-specific fields and requires maternity evidence", async (
   fireEvent.click(screen.getByRole("button", { name: "Apply for Leave" }));
 
   const leaveType = screen.getByLabelText(/Leave type/);
+  await screen.findByRole("option", { name: "Sick Leave" });
   fireEvent.change(leaveType, { target: { value: "1" } });
   expect(screen.getByLabelText(/Supporting document/)).not.toBeRequired();
   expect(screen.getByText(/required when Sick Leave exceeds 3 working days/i)).toBeInTheDocument();
@@ -107,6 +108,8 @@ test("shows cancellation decision separately from the parent leave status", asyn
     leave_title: "Annual Leave",
     leave_type_name: "Annual Leave",
     status: 18,
+    start_date: "2026-11-11",
+    end_date: "2026-11-13",
     cancellation_status_code: 18,
     cancellation_status: "Rejected",
     leave_status_code: 19,
@@ -117,13 +120,16 @@ test("shows cancellation decision separately from the parent leave status", asyn
 
   render(<Lms />);
   await screen.findByText("Employee dashboard");
-  fireEvent.click(screen.getByRole("button", { name: "Leave Cancellations" }));
+  fireEvent.click(screen.getByRole("button", { name: "My Leave Requests" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancellation requests" }));
 
   expect(await screen.findByText("LC-00000045")).toBeInTheDocument();
   expect(screen.getByText(/LR-00000123/)).toBeInTheDocument();
-  expect(screen.getByText("Rejected")).toBeInTheDocument();
-  expect(screen.getByText("Cancelled")).toBeInTheDocument();
+  expect(screen.getAllByText("Rejected").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Cancelled").length).toBeGreaterThan(0);
   expect(screen.getByText("Please contact your manager")).toBeInTheDocument();
+  expect(screen.getByText("11-11-2026")).toBeInTheDocument();
+  expect(screen.getByText("to 13-11-2026")).toBeInTheDocument();
 });
 
 test("loads the full manager cancellation inbox and only enables actions for pending decisions", async () => {
@@ -191,9 +197,9 @@ test("requests leave details by reference and displays the reference", async () 
   fireEvent.click(await screen.findByRole("button", { name: /Approval Inbox/ }));
   fireEvent.click(await screen.findByRole("button", { name: "View Details" }));
 
-  expect(await screen.findByRole("dialog", { name: "Request details" })).toBeInTheDocument();
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
   expect(getLeaveDetails).toHaveBeenCalledWith("LR-00000123");
-  expect(screen.getByText("LR-00000123")).toBeInTheDocument();
+  expect(screen.getAllByText("LR-00000123").length).toBeGreaterThan(0);
 });
 
 test("submits cancellation using the leave reference and refreshes the affected details", async () => {
@@ -226,48 +232,42 @@ test("submits cancellation using the leave reference and refreshes the affected 
   await waitFor(() => expect(getLeaveDetails).toHaveBeenCalledWith("LR-00000123"));
 });
 
-test("searches my leave requests by reference through the details endpoint", async () => {
-  getLeaveDetails.mockResolvedValue(response({
-    id: 123,
-    leave_reference: "LR-00000123",
-    leave_title: "Annual Leave",
-    leave_type_name: "Annual Leave",
-    status_id: 17,
-    status_name: "Approved",
-  }));
+test("filters my leave request table as a reference is typed", async () => {
+  getMyLeaveRequests.mockResolvedValue(response([
+    { id: 123, leave_reference: "LR-00000123", leave_title: "Annual Leave", leave_type_name: "Annual Leave", status: 17, status_name: "Approved" },
+    { id: 124, leave_reference: "LR-00000124", leave_title: "Sick Leave", leave_type_name: "Sick Leave", status: 16, status_name: "Pending" },
+  ]));
 
   render(<Lms />);
   await screen.findByText("Employee dashboard");
   fireEvent.click(screen.getByRole("button", { name: "My Leave Requests" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Search my leave requests by reference" }), {
+  expect(await screen.findByText("LR-00000124")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search my leave requests by reference" }), {
     target: { value: "lr-00000123" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
-  expect(await screen.findByRole("dialog", { name: "Request details" })).toBeInTheDocument();
-  expect(getLeaveDetails).toHaveBeenCalledWith("LR-00000123");
+  expect(screen.getByText("LR-00000123")).toBeInTheDocument();
+  expect(screen.queryByText("LR-00000124")).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(getLeaveDetails).not.toHaveBeenCalled();
 });
 
-test("searches the approval inbox by reference without adding decision actions to search results", async () => {
-  getLeaveDetails.mockResolvedValue(response({
-    id: 123,
-    leave_reference: "LR-00000123",
-    leave_title: "Annual Leave",
-    leave_type_name: "Annual Leave",
-    status_id: 16,
-    status_name: "Pending",
-  }));
+test("filters approval inbox rows by reference without opening details", async () => {
+  getApprovalRequests.mockResolvedValue(response([
+    { id: 123, leave_reference: "LR-00000123", leave_title: "Annual Leave", leave_type_name: "Annual Leave", status: 16, status_name: "Pending" },
+    { id: 124, leave_reference: "LR-00000124", leave_title: "Sick Leave", leave_type_name: "Sick Leave", status: 16, status_name: "Pending" },
+  ]));
 
   render(<Lms />);
   await screen.findByText("Employee dashboard");
   fireEvent.click(await screen.findByRole("button", { name: /Approval Inbox/ }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Search approval inbox by leave reference" }), {
+  expect(await screen.findByText("LR-00000124")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search approval inbox by leave reference" }), {
     target: { value: "LR-00000123" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
-  const detailsDialog = await screen.findByRole("dialog", { name: "Request details" });
-  expect(getLeaveDetails).toHaveBeenCalledWith("LR-00000123");
-  expect(within(detailsDialog).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
-  expect(within(detailsDialog).queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+  expect(screen.getByText("LR-00000123")).toBeInTheDocument();
+  expect(screen.queryByText("LR-00000124")).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(getLeaveDetails).not.toHaveBeenCalled();
 });

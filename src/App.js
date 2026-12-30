@@ -17,6 +17,7 @@ import Contact from "./components/pages/Contact";
 import HolidayCalendar from "./components/pages/HolidayCalendar";
 import Lms from "./components/pages/Lms";
 import Attendance from "./components/pages/Attendance";
+import FinancialInformation from "./components/pages/FinancialInformation";
 import UserLicenses from "./components/pages/userLicenses/UserLicenses";
 import UnderDevelopment from "./components/pages/drafts/UnderDevelopment";
 import AccessDenied from "./components/pages/accessRequest/AccessDenied";
@@ -70,6 +71,13 @@ function App() {
           path="/attendance" element={
             <ProtectedRoute>
               <Attendance />
+            </ProtectedRoute>}
+        />
+
+        <Route
+          path="/financial-information" element={
+            <ProtectedRoute>
+              <FinancialInformation />
             </ProtectedRoute>}
         />
 

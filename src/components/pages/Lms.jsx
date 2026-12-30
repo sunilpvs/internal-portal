@@ -40,12 +40,25 @@ const emptyForm = {
 const responseData = (response) => response?.data?.data;
 const listData = (response) => (Array.isArray(responseData(response)) ? responseData(response) : []);
 const display = (value, fallback = "Not provided") => value === null || value === undefined || value === "" ? fallback : value;
+const formatDate = (value, fallback = "Not provided") => {
+  if (!value) return fallback;
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return String(value);
+  return `${match[3]}-${match[2]}-${match[1]}`;
+};
 const cancellationStatus = { 16: "Pending", 17: "Approved", 18: "Rejected" };
 const statusLabel = (request) => request?.status_name || cancellationStatus[request?.status] || getLeaveStatusLabel(request);
 const cancellationStatusLabel = (request) => request?.cancellation_status || cancellationStatus[request?.cancellation_status_code ?? request?.status] || "Status unavailable";
 const leaveReference = (request) => request?.leave_reference || request?.leave_request_reference;
 const isTrueFlag = (value) => [true, 1, "1", "true"].includes(value);
 const balanceExceptionRequired = (request) => isTrueFlag(request?.balance_exception_required);
+const requestTabs = [
+  ["my-leaves", "All requests"],
+  ["my-pending-leaves", "Pending"],
+  ["my-approved-leaves", "Approved"],
+  ["my-rejected-leaves", "Rejected"],
+  ["my-cancelled-leaves", "Cancelled"],
+];
 
 function StatusBadge({ request, label }) {
   const statusName = label || statusLabel(request);
@@ -53,33 +66,31 @@ function StatusBadge({ request, label }) {
   return <span className={`lms-status lms-status-${statusClass}`}>{statusName ?? "Status unavailable"}</span>;
 }
 
-function ReferenceSearch({ id, label, value, onChange, onSubmit, loading }) {
-  return <form className="lms-reference-search" onSubmit={onSubmit}>
+function ReferenceSearch({ id, label, value, onChange }) {
+  return <div className="lms-reference-search">
     <label className="lms-visually-hidden" htmlFor={id}>{label}</label>
     <input
       id={id}
-      type="text"
+      type="search"
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder="LR-00000123"
       aria-label={label}
-      required
     />
-    <button type="submit" className="lms-button lms-button-secondary" disabled={loading}>
-      {loading ? "Searching..." : "Search"}
-    </button>
-  </form>;
+    <span className="lms-search-hint">Type a reference to filter results</span>
+  </div>;
 }
 
-function RequestTable({ requests, approval, onDecision, onCancellation, onDownload, downloading }) {
+function RequestTable({ requests, approval, onDecision, onCancellation, onDetails, onDownload, downloading }) {
   if (!requests.length) return <div className="lms-empty">No requests found.</div>;
 
   return (
     <div className="lms-table-wrap">
       <table className="lms-table">
         <thead><tr>
-          <th>{approval ? "Employee" : "Leave"}</th>
-          <th>Dates</th><th>Days</th><th>Status</th><th>{approval ? "Action" : "Approver"}</th>
+          <th>{approval ? "Employee" : "Leave reference"}</th>
+          <th>{approval ? "Leave" : "Leave title / type"}</th>
+          <th>Dates</th><th>Days</th><th>Leave status</th><th>Cancellation decision</th><th>Approver</th><th>Action</th>
         </tr></thead>
         <tbody>{requests.map((request) => (
           <tr key={request.id}>
@@ -89,18 +100,18 @@ function RequestTable({ requests, approval, onDecision, onCancellation, onDownlo
               const cancellationApproved = request.cancellation_status === "Approved" || String(request.cancellation_status_code) === "17";
               const parentStatus = request.status ?? request.status_id;
               return <>
-            <td>
-              <strong>{display(approval ? (request.employee_name || request.user_name || request.employee_email) : request.leave_title, "Leave request")}</strong>
-              {!approval && leaveReference(request) && <small>{leaveReference(request)}</small>}
-              <small>{display(approval ? request.leave_title : request.leave_type_name, "Leave type unavailable")}</small>
-              {!approval && (request.approver_name || request.approver_email) && <small>Approver: {request.approver_name || request.approver_email}</small>}
+            <td data-label={approval ? "Employee" : "Leave reference"}>
+              <strong className="lms-reference">{display(approval ? (request.employee_name || request.user_name || request.employee_email) : leaveReference(request), approval ? "Employee unavailable" : "Reference unavailable")}</strong>
               {!approval && request.admin_comments && <small>Manager comments: {request.admin_comments}</small>}
               {approval && request.employee_email && <small>{request.employee_email}</small>}
             </td>
-            <td>{display(request.start_date)}<br />to {display(request.end_date)}</td>
-            <td>{display(request.planned_leave_days, "-")}{request.actual_leave_days !== null && request.actual_leave_days !== undefined ? <small>Actual: {request.actual_leave_days}</small> : null}</td>
-            <td><StatusBadge request={request} />{!approval && (request.cancellation_status || (request.cancellation_status_code !== null && request.cancellation_status_code !== undefined)) && <small>Cancellation: <StatusBadge label={cancellationLabel} />{request.cancellation_reference && ` ${request.cancellation_reference}`}</small>}</td>
-            <td>
+            <td data-label={approval ? "Leave" : "Leave title / type"}><strong>{display(request.leave_title, "Leave request")}</strong><small>{display(request.leave_type_name, "Leave type unavailable")}</small></td>
+            <td data-label="Dates"><span>{formatDate(request.start_date)}</span><small>to {formatDate(request.end_date)}</small></td>
+            <td data-label="Days"><strong>{display(request.planned_leave_days, "-")}</strong>{request.actual_leave_days !== null && request.actual_leave_days !== undefined ? <small>Actual: {request.actual_leave_days}</small> : null}</td>
+            <td data-label="Leave status"><StatusBadge request={request} /></td>
+            <td data-label="Cancellation decision">{!approval && (request.cancellation_status || (request.cancellation_status_code !== null && request.cancellation_status_code !== undefined)) ? <><StatusBadge label={cancellationLabel} />{request.cancellation_reference && <small>{request.cancellation_reference}</small>}</> : <span className="lms-muted">—</span>}</td>
+            <td data-label="Approver"><span>{display(request.approver_name || request.approver_email)}</span></td>
+            <td data-label="Action">
               {!approval && cancellationPending ? (
                 <span className="lms-muted">Cancellation {cancellationLabel.toLowerCase()}</span>
               ) : !approval && !cancellationApproved && String(parentStatus) === "17" && isTrueFlag(request.is_active) && onCancellation ? (
@@ -110,8 +121,9 @@ function RequestTable({ requests, approval, onDecision, onCancellation, onDownlo
                   <button type="button" className="lms-button lms-button-primary" onClick={() => onDecision(request, "approve")}>Approve</button>
                   <button type="button" className="lms-button lms-button-danger" onClick={() => onDecision(request, "reject")}>Reject</button>
                 </div>
-              ) : <span className="lms-muted">{display(request.approver_name || request.approver_email)}</span>}
-              {!approval && request.supporting_document_url && <button type="button" className="lms-button lms-button-secondary lms-document-button" onClick={() => onDownload(request)} disabled={downloading} aria-label={`Download supporting document for ${display(request.leave_title, "leave request")}`}>{downloading ? "Preparing download..." : "Download document"}</button>}
+              ) : <span className="lms-muted">No action available</span>}
+              {!approval && onDetails && <button type="button" className="lms-button lms-button-secondary lms-document-button" onClick={() => onDetails(request)}>View details</button>}
+              {!approval && request.supporting_document_url && <button type="button" className="lms-button lms-button-secondary lms-document-button" onClick={() => onDownload(request)} disabled={downloading} aria-label={`Download supporting document for ${display(request.leave_title, "leave request")}`}>{downloading ? "Preparing..." : "Download document"}</button>}
             </td></>;
             })()}
           </tr>
@@ -119,6 +131,39 @@ function RequestTable({ requests, approval, onDecision, onCancellation, onDownlo
       </table>
     </div>
   );
+}
+
+function CancellationTable({ requests, onDetails }) {
+  if (!requests.length) return <div className="lms-empty">No cancellation requests found.</div>;
+
+  return <div className="lms-table-wrap lms-cancellation-table-wrap">
+    <table className="lms-table lms-cancellation-table">
+      <thead><tr>
+        <th>Cancellation reference</th>
+        <th>Leave reference</th>
+        <th>Leave</th>
+        <th>Dates</th>
+        <th>Reason</th>
+        <th>Cancellation decision</th>
+        <th>Leave status</th>
+        <th>Manager comments</th>
+      </tr></thead>
+      <tbody>{requests.map((request) => <tr key={request.cancellation_request_id || request.cancellation_reference}>
+        <td data-label="Cancellation reference"><strong className="lms-reference">{display(request.cancellation_reference)}</strong></td>
+        <td data-label="Leave reference"><strong className="lms-reference">{display(leaveReference(request))}</strong><button type="button" className="lms-table-link" onClick={() => onDetails({
+          id: request.leave_request_id,
+          leave_reference: leaveReference(request),
+          leave_title: request.leave_title,
+        })}>View details</button></td>
+        <td data-label="Leave"><strong>{display(request.leave_title)}</strong><small>{display(request.leave_type_name)}</small></td>
+        <td data-label="Dates"><span>{formatDate(request.start_date)}</span><small>to {formatDate(request.end_date)}</small></td>
+        <td data-label="Reason">{display(request.reason)}</td>
+        <td data-label="Cancellation decision"><StatusBadge label={cancellationStatusLabel(request)} /></td>
+        <td data-label="Leave status"><StatusBadge request={{ status: request.leave_status_code, status_name: request.leave_status_name }} /></td>
+        <td data-label="Manager comments">{display(request.manager_comments || request.cancellation_manager_comments, "—")}</td>
+      </tr>)}</tbody>
+    </table>
+  </div>;
 }
 
 function CancellationCards({ requests, manager, onDecision }) {
@@ -139,9 +184,9 @@ function CancellationCards({ requests, manager, onDecision }) {
       </div>
       <div className="lms-approval-summary">
         <span>{display(request.leave_type_name, "Leave type unavailable")}</span>
-        <span>{display(request.start_date)} to {display(request.end_date)}</span>
+        <span>{formatDate(request.start_date)} to {formatDate(request.end_date)}</span>
         <span>{display(request.planned_leave_days, "-")} planned day(s)</span>
-        <span>Requested {display(request.created_at)}</span>
+        <span>Requested {formatDate(request.created_at)}</span>
       </div>
       <p className="lms-approval-reason"><strong>Cancellation reason:</strong> {display(request.reason)}</p>
       {(manager || request.manager_comments || request.cancellation_manager_comments) && <p className="lms-approval-reason"><strong>Manager comments:</strong> {display(request.cancellation_manager_comments || request.manager_comments)}</p>}
@@ -184,15 +229,15 @@ function ApprovalCards({ requests, onDecision, onDetails, onDownload, downloadin
         <strong>{display(request.leave_title, "Leave request")}</strong>
         {leaveReference(request) && <span>{leaveReference(request)}</span>}
         <span>{display(request.leave_type_name, "Leave type unavailable")}</span>
-        <span>{display(request.start_date)} to {display(request.end_date)}</span>
+        <span>{formatDate(request.start_date)} to {formatDate(request.end_date)}</span>
         <span>{display(request.planned_leave_days, "-")} planned day(s)</span>
-        {request.created_at && <span>Requested {request.created_at}</span>}
+        {request.created_at && <span>Requested {formatDate(request.created_at)}</span>}
         {balanceExceptionRequired(request) && <span className="lms-exception-flag">Balance exception requires manager comments</span>}
       </div>
       {request.reason && <p className="lms-approval-reason"><strong>Reason:</strong> {request.reason}</p>}
       {(request.event_type || request.eventType || request.event_date || request.eventDate || request.expected_delivery_date || request.expectedDeliveryDate || request.relationship) && <p className="lms-approval-reason">
         <strong>Policy/event details:</strong>{" "}
-        {[request.event_type || request.eventType, request.event_date || request.eventDate, (request.expected_delivery_date || request.expectedDeliveryDate) && `Expected delivery: ${request.expected_delivery_date || request.expectedDeliveryDate}`, request.relationship && `Relationship: ${request.relationship}`].filter(Boolean).join(" · ")}
+        {[request.event_type || request.eventType, (request.event_date || request.eventDate) && formatDate(request.event_date || request.eventDate), (request.expected_delivery_date || request.expectedDeliveryDate) && `Expected delivery: ${formatDate(request.expected_delivery_date || request.expectedDeliveryDate)}`, request.relationship && `Relationship: ${request.relationship}`].filter(Boolean).join(" · ")}
       </p>}
       {request.admin_comments && <p className="lms-approval-reason"><strong>Existing comments:</strong> {request.admin_comments}</p>}
       {request.supporting_document_url && <button type="button" className="lms-button lms-button-secondary" onClick={() => onDownload(request)} disabled={downloading}>{downloading ? "Preparing download..." : "Download supporting document"}</button>}
@@ -227,36 +272,65 @@ export function DecisionDialog({ decision, kind, request, comments, onCommentsCh
 function DetailsDialog({ request, details, loading, error, onClose, onDownload, downloading }) {
   if (!request) return null;
   const data = details?.data || details || request;
+  const leaveRef = data.leave_reference || leaveReference(request);
+  const hasPolicyDetails = data.event_type || data.eventType || data.event_date || data.eventDate || data.expected_delivery_date || data.expectedDeliveryDate || (data.previous_children !== null && data.previous_children !== undefined) || data.previousChildren !== undefined || data.relationship;
+  const hasCancellation = data.cancellation_status || (data.cancellation_status_code !== null && data.cancellation_status_code !== undefined);
   return <div className="lms-modal-backdrop" role="presentation">
     <div className="lms-modal lms-details-modal" role="dialog" aria-modal="true" aria-labelledby="lms-details-title">
-      <div className="lms-panel-heading"><div><span className="lms-kicker">Leave request</span><h2 id="lms-details-title">Request details</h2></div><button type="button" className="lms-icon-button" onClick={onClose} aria-label="Close details">×</button></div>
+      <header className="lms-details-header">
+        <div>
+          <span className="lms-kicker">Leave request</span>
+          <h2 id="lms-details-title">{display(data.leave_title, "Request details")}</h2>
+          <div className="lms-details-reference">{leaveRef && <span>{leaveRef}</span>}<StatusBadge request={data} /></div>
+        </div>
+        <button type="button" className="lms-icon-button" onClick={onClose} aria-label="Close details">×</button>
+      </header>
       {loading && <div className="lms-loading">Loading request details...</div>}
       {error && <div className="lms-alert" role="alert">{error}</div>}
       {!loading && !error && <>
-        <dl className="lms-details-list">
-          {(data.leave_reference || leaveReference(request)) && <div><dt>Leave reference</dt><dd>{data.leave_reference || leaveReference(request)}</dd></div>}
-          <div><dt>Employee</dt><dd>{display(data.employee || data.employee_name || data.user_name || data.employee_email)}</dd></div>
-          <div><dt>Leave</dt><dd>{display(data.leave_title)}</dd></div>
-          <div><dt>Leave type</dt><dd>{display(data.leave_type_name)}</dd></div>
-          <div><dt>Dates</dt><dd>{display(data.start_date)} to {display(data.end_date)}</dd></div>
-          <div><dt>Planned days</dt><dd>{display(data.planned_leave_days, "-")}</dd></div>
-          <div><dt>Status</dt><dd><StatusBadge request={data} /></dd></div>
-          {(data.cancellation_status || (data.cancellation_status_code !== null && data.cancellation_status_code !== undefined)) && <div><dt>Cancellation status</dt><dd><StatusBadge label={cancellationStatusLabel(data)} /></dd></div>}
-          {data.cancellation_reference && <div><dt>Cancellation reference</dt><dd>{data.cancellation_reference}</dd></div>}
-          {(data.cancellation_manager_comments || data.cancellation_status === "Approved" || data.cancellation_status === "Rejected") && <div><dt>Cancellation manager comments</dt><dd>{display(data.cancellation_manager_comments)}</dd></div>}
-          {(data.event_type || data.eventType) && <div><dt>Event type</dt><dd>{data.event_type || data.eventType}</dd></div>}
-          {(data.event_date || data.eventDate) && <div><dt>Event date</dt><dd>{data.event_date || data.eventDate}</dd></div>}
-          {(data.expected_delivery_date || data.expectedDeliveryDate) && <div><dt>Expected delivery date</dt><dd>{data.expected_delivery_date || data.expectedDeliveryDate}</dd></div>}
-          {(data.previous_children !== null && data.previous_children !== undefined) || data.previousChildren !== undefined ? <div><dt>Previous children</dt><dd>{data.previous_children ?? data.previousChildren}</dd></div> : null}
-          {data.relationship && <div><dt>Relationship</dt><dd>{data.relationship}</dd></div>}
-          {(data.balance_exception_required !== null && data.balance_exception_required !== undefined) && <div><dt>Balance exception required</dt><dd>{balanceExceptionRequired(data) ? "Yes" : "No"}</dd></div>}
-          {data.document_verified !== null && data.document_verified !== undefined && <div><dt>Document verified</dt><dd>{isTrueFlag(data.document_verified) ? "Verified" : "Not verified"}</dd></div>}
-          <div className="lms-details-wide"><dt>Reason</dt><dd>{display(data.reason)}</dd></div>
-          <div className="lms-details-wide"><dt>Additional notes</dt><dd>{display(data.admin_comments)}</dd></div>
-        </dl>
-        {(data.supporting_document_url || request.supporting_document_url) && <button type="button" className="lms-button lms-button-secondary" onClick={() => onDownload({ ...request, ...data, supporting_document_url: data.supporting_document_url || request.supporting_document_url })} disabled={downloading}>{downloading ? "Preparing download..." : "Download supporting document"}</button>}
+        <div className="lms-details-body">
+          <section className="lms-details-section">
+            <h3>Request summary</h3>
+            <dl className="lms-details-list">
+              <div><dt>Employee</dt><dd>{display(data.employee || data.employee_name || data.user_name || data.employee_email)}</dd></div>
+              <div><dt>Leave type</dt><dd>{display(data.leave_type_name)}</dd></div>
+              <div><dt>Start date</dt><dd>{formatDate(data.start_date)}</dd></div>
+              <div><dt>End date</dt><dd>{formatDate(data.end_date)}</dd></div>
+              <div><dt>Planned days</dt><dd>{display(data.planned_leave_days, "-")}</dd></div>
+              <div><dt>Approver</dt><dd>{display(data.approver_name || data.approver_email)}</dd></div>
+              <div className="lms-details-wide"><dt>Reason</dt><dd>{display(data.reason)}</dd></div>
+            </dl>
+          </section>
+          {hasPolicyDetails && <section className="lms-details-section">
+            <h3>Policy details</h3>
+            <dl className="lms-details-list">
+              {(data.event_type || data.eventType) && <div><dt>Event type</dt><dd>{data.event_type || data.eventType}</dd></div>}
+              {(data.event_date || data.eventDate) && <div><dt>Event date</dt><dd>{formatDate(data.event_date || data.eventDate)}</dd></div>}
+              {(data.expected_delivery_date || data.expectedDeliveryDate) && <div><dt>Expected delivery date</dt><dd>{formatDate(data.expected_delivery_date || data.expectedDeliveryDate)}</dd></div>}
+              {((data.previous_children !== null && data.previous_children !== undefined) || data.previousChildren !== undefined) && <div><dt>Previous children</dt><dd>{data.previous_children ?? data.previousChildren}</dd></div>}
+              {data.relationship && <div><dt>Relationship</dt><dd>{data.relationship}</dd></div>}
+              {(data.balance_exception_required !== null && data.balance_exception_required !== undefined) && <div><dt>Balance exception</dt><dd>{balanceExceptionRequired(data) ? "Required" : "Not required"}</dd></div>}
+              {data.document_verified !== null && data.document_verified !== undefined && <div><dt>Document verification</dt><dd>{isTrueFlag(data.document_verified) ? "Verified" : "Not verified"}</dd></div>}
+            </dl>
+          </section>}
+          {hasCancellation && <section className="lms-details-section">
+            <h3>Cancellation request</h3>
+            <dl className="lms-details-list">
+              <div><dt>Decision</dt><dd><StatusBadge label={cancellationStatusLabel(data)} /></dd></div>
+              {data.cancellation_reference && <div><dt>Reference</dt><dd>{data.cancellation_reference}</dd></div>}
+              <div className="lms-details-wide"><dt>Manager comments</dt><dd>{display(data.cancellation_manager_comments)}</dd></div>
+            </dl>
+          </section>}
+          {data.admin_comments && <section className="lms-details-section">
+            <h3>Review information</h3>
+            <p className="lms-details-copy">{data.admin_comments}</p>
+          </section>}
+        </div>
       </>}
-      <div className="lms-modal-actions"><button type="button" className="lms-button lms-button-secondary" onClick={onClose}>Close</button></div>
+      <div className="lms-modal-actions">
+        {(data.supporting_document_url || request.supporting_document_url) && <button type="button" className="lms-button lms-button-secondary" onClick={() => onDownload({ ...request, ...data, supporting_document_url: data.supporting_document_url || request.supporting_document_url })} disabled={downloading}>{downloading ? "Preparing download..." : "Download supporting document"}</button>}
+        <button type="button" className="lms-button lms-button-secondary" onClick={onClose}>Close</button>
+      </div>
     </div>
   </div>;
 }
@@ -282,8 +356,8 @@ function Lms() {
   const [approvalVisible, setApprovalVisible] = useState(false);
   const [activeLeaves, setActiveLeaves] = useState([]);
   const [balance, setBalance] = useState([]);
-  const [currentYearBalance, setCurrentYearBalance] = useState([]);
   const [balanceYear, setBalanceYear] = useState(currentYear);
+  const [balanceLoading, setBalanceLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [listLoading, setListLoading] = useState(false);
   const [approvalLoading, setApprovalLoading] = useState(false);
@@ -303,18 +377,21 @@ function Lms() {
   const selectedLeaveTypeCode = getLeaveTypeCode(selectedLeaveType);
 
   const loadBalance = useCallback(async (year = balanceYear) => {
+    setBalanceLoading(true);
     try {
       const response = await getLeaveBalance(year);
       const data = listData(response);
       setBalance(data);
-      if (year === currentYear) setCurrentYearBalance(data);
     } catch (loadError) {
       setError(getErrorMessage(loadError, "Unable to load leave balance."));
+    } finally {
+      setBalanceLoading(false);
     }
   }, [balanceYear]);
 
   const loadRequests = useCallback(async (type = requestType, page = requestPage) => {
     setListLoading(true);
+    setRequests([]);
     try {
       const response = await getMyLeaveRequests(type, page, LIMIT);
       setRequests(listData(response));
@@ -326,6 +403,7 @@ function Lms() {
 
   const loadApprovals = useCallback(async (type = approvalType, page = approvalPage) => {
     setApprovalLoading(true);
+    setApprovalRequests([]);
     try {
       const response = await getApprovalRequests(type, page, LIMIT);
       const data = listData(response);
@@ -340,6 +418,7 @@ function Lms() {
 
   const loadCancellationRequests = useCallback(async (page = cancellationPage) => {
     setListLoading(true);
+    setCancellationRequests([]);
     try {
       const response = await getCancellationRequests("my-cancellation-requests", page, LIMIT);
       const data = listData(response);
@@ -352,6 +431,7 @@ function Lms() {
 
   const loadManagerCancellationRequests = useCallback(async (page = cancellationInboxPage) => {
     setCancellationQueueLoading(true);
+    setManagerCancellationRequests([]);
     try {
       const response = await getCancellationRequests("cancellation-requests", page, LIMIT);
       const data = listData(response);
@@ -366,35 +446,42 @@ function Lms() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([getLeaveTypes(), getManagerInfo(), getLeaveBalance(currentYear), getMyLeaveRequests("my-active-leaves", 1, LIMIT)])
-      .then(([typesResponse, managerResponse, balanceResponse, activeResponse]) => {
+    Promise.all([
+      getLeaveTypes(),
+      getManagerInfo(),
+      getLeaveBalance(currentYear),
+      getMyLeaveRequests("my-active-leaves", 1, LIMIT),
+      getMyLeaveRequests("my-leaves", 1, LIMIT),
+    ])
+      .then(([typesResponse, managerResponse, balanceResponse, activeResponse, requestsResponse]) => {
         if (!mounted) return;
         setLeaveTypes(listData(typesResponse));
         setManager(responseData(managerResponse));
         setBalance(listData(balanceResponse));
-        setCurrentYearBalance(listData(balanceResponse));
         setActiveLeaves(listData(activeResponse));
+        setRequests(listData(requestsResponse));
       })
       .catch((loadError) => mounted && setError(getErrorMessage(loadError, "Unable to load LMS information.")))
       .finally(() => mounted && setLoading(false));
+    Promise.all([
+      getApprovalRequests("pending-approvals", 1, 1),
+      getCancellationRequests("cancellation-requests", 1, 1),
+    ]).then(() => {
+      if (mounted) setApprovalVisible(true);
+    }).catch((loadError) => {
+      if (mounted && ![401, 403].includes(loadError?.response?.status)) {
+        setError(getErrorMessage(loadError, "Unable to check approval access."));
+      }
+    });
     return () => { mounted = false; };
   }, []);
-
-  useEffect(() => { if (!loading) loadRequests(); }, [loadRequests, loading]);
-  useEffect(() => { if (!loading) loadCancellationRequests(); }, [loadCancellationRequests, loading]);
-  useEffect(() => { if (!loading) loadApprovals(); }, [loadApprovals, loading]);
-  useEffect(() => { if (!loading) loadManagerCancellationRequests(); }, [loadManagerCancellationRequests, loading]);
 
   const refreshBalances = async () => {
     if (balanceYear === currentYear) {
       await loadBalance(currentYear);
       return;
     }
-    await Promise.all([
-      loadBalance(balanceYear),
-      getLeaveBalance(currentYear).then((response) => setCurrentYearBalance(listData(response)))
-        .catch((loadError) => setError(getErrorMessage(loadError, "Unable to refresh current-year leave balance."))),
-    ]);
+    await loadBalance(balanceYear);
   };
 
   const refreshActiveLeaves = async () => {
@@ -537,32 +624,64 @@ function Lms() {
     finally { setDetailsLoading(false); }
   };
 
-  const searchLeaveReference = (event, reference) => {
-    event.preventDefault();
-    const normalizedReference = reference.trim().toUpperCase();
-    if (!normalizedReference) {
-      toast.error("Enter a leave reference to search.");
-      return;
-    }
-    showDetails({ id: normalizedReference, leave_reference: normalizedReference });
-  };
+  const navigate = (section) => {
+    setError("");
+    setActiveSection(section);
 
-  const navigate = (section) => { setError(""); setActiveSection(section); };
+    if (section === "dashboard") {
+      setBalance([]);
+      setActiveLeaves([]);
+      setRequests([]);
+      Promise.all([loadBalance(currentYear), refreshActiveLeaves(), loadRequests("my-leaves", 1)]);
+    } else if (section === "apply") {
+      setLeaveTypes([]);
+      setManager(null);
+      Promise.all([getLeaveTypes(), getManagerInfo()])
+        .then(([typesResponse, managerResponse]) => {
+          setLeaveTypes(listData(typesResponse));
+          setManager(responseData(managerResponse));
+        })
+        .catch((loadError) => setError(getErrorMessage(loadError, "Unable to load leave application information.")));
+    } else if (section === "requests") {
+      setMyLeaveReference("");
+      loadRequests(requestType, 1);
+    } else if (section === "cancellations") {
+      setMyLeaveReference("");
+      loadCancellationRequests(1);
+    } else if (section === "balance") {
+      setBalance([]);
+      loadBalance(balanceYear);
+    } else if (section === "approvals") {
+      setApprovalLeaveReference("");
+      Promise.all([loadApprovals(approvalType, 1), loadManagerCancellationRequests(1)]);
+    }
+  };
   const sectionTitle = { dashboard: "LMS Dashboard", apply: "Apply for Leave", requests: "My Leave Requests", cancellations: "Leave Cancellations", balance: "My Leave Balance", manager: "Manager Information", approvals: "Approval Inbox" }[activeSection];
+  const normalizedMyReference = myLeaveReference.trim().toUpperCase();
+  const filteredRequests = normalizedMyReference
+    ? requests.filter((request) => String(leaveReference(request) || "").toUpperCase().includes(normalizedMyReference))
+    : requests;
+  const filteredCancellationRequests = normalizedMyReference
+    ? cancellationRequests.filter((request) => String(leaveReference(request) || "").toUpperCase().includes(normalizedMyReference) || String(request.cancellation_reference || "").toUpperCase().includes(normalizedMyReference))
+    : cancellationRequests;
+  const normalizedApprovalReference = approvalLeaveReference.trim().toUpperCase();
+  const filteredApprovalRequests = normalizedApprovalReference
+    ? approvalRequests.filter((request) => String(leaveReference(request) || "").toUpperCase().includes(normalizedApprovalReference))
+    : approvalRequests;
 
   return <>
     <Navbar />
     <main className="lms-page"><PageHeader title={sectionTitle} />
       <div className="lms-layout">
         <aside className="lms-sidebar">
-          <p className="lms-sidebar-label">Leave Management</p>
-          {[['dashboard', 'Dashboard'], ['apply', 'Apply for Leave'], ['requests', 'My Leave Requests'], ['cancellations', 'Leave Cancellations'], ['balance', 'My Leave Balance'], ['manager', 'Manager Information']].map(([key, label]) => <button key={key} className={activeSection === key ? "active" : ""} onClick={() => navigate(key)}>{label}</button>)}
-          {approvalVisible && <><p className="lms-sidebar-label lms-sidebar-spaced">Approvals</p><button className={activeSection === "approvals" ? "active" : ""} onClick={() => navigate("approvals")}>Approval Inbox <span className="lms-count">{approvalRequests.length}</span></button></>}
+          <h2 className="lms-sidebar-title">Leave Management</h2>
+          {[['dashboard', 'Dashboard'], ['apply', 'Apply for Leave'], ['requests', 'My Leave Requests'], ['balance', 'My Leave Balance']].map(([key, label]) => <button key={key} className={activeSection === key ? "active" : ""} onClick={() => navigate(key)}>{label}</button>)}
+          {approvalVisible && <button className={activeSection === "approvals" ? "active" : ""} onClick={() => navigate("approvals")}>Approval Inbox <span className="lms-count">{approvalRequests.length}</span></button>}
         </aside>
         <section className="lms-content">
           {error && <div className="lms-alert" role="alert">{error}<button type="button" onClick={() => setError("")}>Dismiss</button></div>}
           {loading ? <div className="lms-panel lms-loading">Loading your LMS workspace...</div> : <>
-            {activeSection === "dashboard" && <div className="lms-dashboard"><div className="lms-dashboard-heading"><div><span className="lms-kicker">Leave management system</span><h2>Employee dashboard</h2></div><button className="lms-button lms-button-primary" onClick={() => navigate("apply")}>Apply for leave</button></div><div className="lms-stat-grid lms-stat-grid-four"><div><span>Current year balance</span><strong>{balance.reduce((total, item) => total + (Number(item.remaining_leaves) || 0), 0)}</strong></div><div><span>Pending</span><strong>{requests.filter((item) => String(item.status) === "16").length}</strong></div><div><span>Approved</span><strong>{requests.filter((item) => String(item.status) === "17").length}</strong></div><div><span>Rejected</span><strong>{requests.filter((item) => String(item.status) === "18").length}</strong></div></div><div className="lms-dashboard-panels"><div className="lms-dashboard-panel"><h3>Leave balance by type</h3>{balance.length ? <div className="lms-mini-table"><div className="lms-mini-row lms-mini-header"><span>Leave type</span><span>Annual quota</span><span>Taken</span><span>Remaining</span></div>{balance.map((item) => <div className="lms-mini-row" key={`${item.leave_type_id}-${item.year}`}><span>{display(item.leave_type_name, "Leave type")}</span><span>{display(item.annual_quota, "-")}</span><span>{display(item.leaves_taken, "0")}</span><span>{display(item.remaining_leaves, "-")}</span></div>)}</div> : <div className="lms-empty">No balance data returned.</div>}</div><div className="lms-dashboard-panel"><h3>Upcoming active leaves</h3>{activeLeaves.length ? activeLeaves.slice(0, 3).map((item) => <div className="lms-upcoming-leave" key={item.id}><strong>{display(item.leave_title, "Leave request")}</strong><span>{display(item.start_date)} - {display(item.end_date)}</span><span><StatusBadge request={item} /></span></div>) : <div className="lms-empty">No upcoming active leaves.</div>}</div></div></div>}
+            {activeSection === "dashboard" && <div className="lms-dashboard"><div className="lms-dashboard-heading"><div><span className="lms-kicker">Leave management system</span><h2>Employee dashboard</h2></div><button className="lms-button lms-button-primary" onClick={() => navigate("apply")}>Apply for leave</button></div><div className="lms-stat-grid lms-stat-grid-four"><div><span>Current year balance</span><strong>{balance.reduce((total, item) => total + (Number(item.remaining_leaves) || 0), 0)}</strong></div><div><span>Pending</span><strong>{requests.filter((item) => String(item.status) === "16").length}</strong></div><div><span>Approved</span><strong>{requests.filter((item) => String(item.status) === "17").length}</strong></div><div><span>Rejected</span><strong>{requests.filter((item) => String(item.status) === "18").length}</strong></div></div><div className="lms-dashboard-panels"><div className="lms-dashboard-panel"><h3>Leave balance by type</h3>{balance.length ? <div className="lms-mini-table"><div className="lms-mini-row lms-mini-header"><span>Leave type</span><span>Annual quota</span><span>Taken</span><span>Remaining</span></div>{balance.map((item) => <div className="lms-mini-row" key={`${item.leave_type_id}-${item.year}`}><span>{display(item.leave_type_name, "Leave type")}</span><span>{display(item.annual_quota, "-")}</span><span>{display(item.leaves_taken, "0")}</span><span>{display(item.remaining_leaves, "-")}</span></div>)}</div> : <div className="lms-empty">No balance data returned.</div>}</div><div className="lms-dashboard-panel"><h3>Upcoming active leaves</h3>{activeLeaves.length ? activeLeaves.slice(0, 3).map((item) => <div className="lms-upcoming-leave" key={item.id}><strong>{display(item.leave_title, "Leave request")}</strong><span>{formatDate(item.start_date)} - {formatDate(item.end_date)}</span><span><StatusBadge request={item} /></span></div>) : <div className="lms-empty">No upcoming active leaves.</div>}</div></div></div>}
             {activeSection === "apply" && <div className="lms-panel">
               <div className="lms-panel-heading"><div><span className="lms-kicker">New request</span><h2>Apply for leave</h2></div><span className="lms-required">* Required</span></div>
               <form className="lms-form" onSubmit={handleCreate}>
@@ -571,10 +690,9 @@ function Lms() {
                 <label>Start date *<input type="date" name="startDate" value={form.startDate} onChange={handleFormChange} required /></label>
                 <label>End date *<input type="date" name="endDate" value={form.endDate} onChange={handleFormChange} min={form.startDate || undefined} required /></label>
                 {["CL", "SL"].includes(selectedLeaveTypeCode) && (() => {
-                  const balanceItem = currentYearBalance.find((item) => getLeaveTypeCode({ leave_type_name: item.leave_type_name }) === selectedLeaveTypeCode);
-                  return <p className="lms-policy-note lms-full">{selectedLeaveTypeCode === "CL" ? "Casual Leave has a 12-day calendar-year entitlement; unused days do not carry forward." : "Sick Leave has a 12-day calendar-year entitlement; unused days do not carry forward. A medical certificate is required for more than 3 working days. The API calculates working days and validates this requirement."} {balanceItem ? `Current-year balance: ${display(balanceItem.remaining_leaves, "-")} remaining.` : `No current-year balance is available for this leave type.`}</p>;
+                  return <p className="lms-policy-note lms-full">{selectedLeaveTypeCode === "CL" ? "Casual Leave has a 12-day calendar-year entitlement; unused days do not carry forward." : "Sick Leave has a 12-day calendar-year entitlement; unused days do not carry forward. A medical certificate is required for more than 3 working days."}</p>;
                 })()}
-                {selectedLeaveTypeCode === "AL" && <p className="lms-policy-note lms-full">Annual Leave uses the existing policy and balance calculation. Final eligibility is validated by the server.</p>}
+                {selectedLeaveTypeCode === "AL" && <p className="lms-policy-note lms-full">Annual Leave uses the existing policy and balance calculation. Refer to the Leave Policy for further information.</p>}
                 {selectedLeaveTypeCode === "ML" && <>
                   <label>Maternity event type *<select name="eventType" value={form.eventType} onChange={handleFormChange} required><option value="">Select event type</option><option value="MATERNITY_BIRTH">Birth</option><option value="MATERNITY_MISCARRIAGE">Miscarriage</option><option value="MATERNITY_TERMINATION">Medical termination</option></select></label>
                   {form.eventType === "MATERNITY_BIRTH" ? <>
@@ -589,7 +707,7 @@ function Lms() {
                 {selectedLeaveTypeCode === "PL" && <>
                   <label>Paternity event type *<select name="eventType" value={form.eventType} onChange={handleFormChange} required><option value="">Select event type</option><option value="PATERNITY_BIRTH">Birth</option><option value="PATERNITY_ADOPTION">Adoption</option></select></label>
                   <label>Event date *<input type="date" name="eventDate" value={form.eventDate} onChange={handleFormChange} required /></label>
-                  <p className="lms-policy-note lms-full">Up to 3 working days per event. Eligibility requires more than one year of continuous service; leave must start within 30 days of the event. The server enforces eligibility and the two-event tenure limit.</p>
+                  <p className="lms-policy-note lms-full">Up to 3 working days per event. Eligibility requires more than one year of continuous service; leave must start within 30 days of the event.</p>
                 </>}
                 {selectedLeaveTypeCode === "BL" && <>
                   <label>Relationship *<select name="relationship" value={form.relationship} onChange={handleFormChange} required><option value="">Select relationship</option><option value="Parent">Parent</option><option value="Sibling">Sibling</option><option value="Spouse">Spouse</option><option value="Child">Child</option></select></label>
@@ -609,37 +727,57 @@ function Lms() {
             {activeSection === "requests" && <div className="lms-panel">
               <div className="lms-panel-heading">
                 <div><span className="lms-kicker">Employee view</span><h2>Leave requests</h2></div>
-                <div className="lms-request-controls">
-                  <select aria-label="Filter leave requests" value={requestType} onChange={(event) => { setRequestType(event.target.value); setRequestPage(1); }}><option value="my-leaves">All returned requests</option><option value="my-pending-leaves">Pending</option><option value="my-approved-leaves">Approved</option><option value="my-rejected-leaves">Rejected</option><option value="my-cancelled-leaves">Cancelled</option></select>
-                  <ReferenceSearch id="lms-my-leave-reference" label="Search my leave requests by reference" value={myLeaveReference} onChange={setMyLeaveReference} onSubmit={(event) => searchLeaveReference(event, myLeaveReference)} loading={detailsLoading} />
+                <button type="button" className="lms-button lms-button-primary" onClick={() => navigate("apply")}>Apply for leave</button>
+              </div>
+              <div className="lms-toolbar">
+                <ReferenceSearch id="lms-my-leave-reference" label="Search my leave requests by reference" value={myLeaveReference} onChange={setMyLeaveReference} />
+                <div className="lms-filter-tabs" aria-label="Filter leave requests">
+                  {requestTabs.map(([value, label]) => <button key={value} type="button" className={requestType === value ? "active" : ""} aria-pressed={requestType === value} onClick={() => { setRequestType(value); setRequestPage(1); loadRequests(value, 1); }}>{label}</button>)}
+                  <button type="button" className={activeSection === "cancellations" ? "active" : ""} onClick={() => navigate("cancellations")}>Cancellation requests</button>
                 </div>
               </div>
-              {listLoading ? <div className="lms-loading">Loading requests...</div> : <RequestTable requests={requests} onCancellation={openCancellationRequest} onDownload={handleDocumentDownload} downloading={downloadingDocument} />}
-              <div className="lms-pagination"><button disabled={requestPage === 1 || listLoading} onClick={() => setRequestPage(requestPage - 1)}>Previous</button><span>Page {requestPage}</span><button disabled={requests.length < LIMIT || listLoading} onClick={() => setRequestPage(requestPage + 1)}>Next</button></div>
+              {listLoading ? <div className="lms-loading">Loading requests...</div> : <RequestTable requests={filteredRequests} onCancellation={openCancellationRequest} onDetails={showDetails} onDownload={handleDocumentDownload} downloading={downloadingDocument} />}
+              <div className="lms-pagination"><button disabled={requestPage === 1 || listLoading} onClick={() => { const nextPage = requestPage - 1; setRequestPage(nextPage); loadRequests(requestType, nextPage); }}>Previous</button><span>Page {requestPage}</span><button disabled={requests.length < LIMIT || listLoading} onClick={() => { const nextPage = requestPage + 1; setRequestPage(nextPage); loadRequests(requestType, nextPage); }}>Next</button></div>
             </div>}
-            {activeSection === "cancellations" && <div className="lms-panel"><div className="lms-panel-heading"><div><span className="lms-kicker">Employee view</span><h2>Cancellation requests</h2></div></div>{listLoading ? <div className="lms-loading">Loading cancellation requests...</div> : <CancellationCards requests={cancellationRequests} />}{<div className="lms-pagination"><button disabled={cancellationPage === 1 || listLoading} onClick={() => setCancellationPage(cancellationPage - 1)}>Previous</button><span>Page {cancellationPage}</span><button disabled={cancellationRequests.length < LIMIT || listLoading} onClick={() => setCancellationPage(cancellationPage + 1)}>Next</button></div>}</div>}
-            {activeSection === "balance" && <div className="lms-panel"><div className="lms-panel-heading"><div><span className="lms-kicker">Current year view</span><h2>Leave balance</h2></div><select value={balanceYear} onChange={async (event) => { const year = Number(event.target.value); setBalanceYear(year); await loadBalance(year); }}><option value={currentYear}>{currentYear}</option><option value={currentYear - 1}>{currentYear - 1}</option><option value={currentYear + 1}>{currentYear + 1}</option></select></div>{balance.length ? <div className="lms-balance-grid">{balance.map((item) => <div className="lms-balance-card" key={`${item.leave_type_id}-${item.year}`}><span>{display(item.leave_type_name, "Leave type")}</span><strong>{display(item.remaining_leaves, "-")}</strong><small>remaining of {display(item.annual_quota, "-")}</small><p>{display(item.leaves_taken, "0")} days taken</p></div>)}</div> : <div className="lms-empty">No balance data returned for {balanceYear}.</div>}</div>}
+            {activeSection === "cancellations" && <div className="lms-panel">
+              <div className="lms-panel-heading">
+                <div><span className="lms-kicker">Employee view</span><h2>Cancellation requests</h2></div>
+                <button type="button" className="lms-button lms-button-primary" onClick={() => navigate("apply")}>Apply for leave</button>
+              </div>
+              <div className="lms-toolbar">
+                <ReferenceSearch id="lms-cancellation-reference" label="Search cancellation requests by reference" value={myLeaveReference} onChange={setMyLeaveReference} />
+                <div className="lms-filter-tabs" aria-label="Filter leave requests">
+                  {requestTabs.map(([value, label]) => <button key={value} type="button" onClick={() => { setRequestType(value); setRequestPage(1); setActiveSection("requests"); loadRequests(value, 1); }}>{label}</button>)}
+                  <button type="button" className="active" aria-pressed="true">Cancellation requests</button>
+                </div>
+              </div>
+              {listLoading ? <div className="lms-loading">Loading cancellation requests...</div> : <CancellationTable requests={filteredCancellationRequests} onDetails={showDetails} />}
+              <div className="lms-pagination"><button disabled={cancellationPage === 1 || listLoading} onClick={() => { const nextPage = cancellationPage - 1; setCancellationPage(nextPage); loadCancellationRequests(nextPage); }}>Previous</button><span>Page {cancellationPage}</span><button disabled={cancellationRequests.length < LIMIT || listLoading} onClick={() => { const nextPage = cancellationPage + 1; setCancellationPage(nextPage); loadCancellationRequests(nextPage); }}>Next</button></div>
+            </div>}
+            {activeSection === "balance" && <div className="lms-panel"><div className="lms-panel-heading"><div><span className="lms-kicker">Current year view</span><h2>Leave balance</h2></div><select value={balanceYear} onChange={async (event) => { const year = Number(event.target.value); setBalance([]); setBalanceYear(year); await loadBalance(year); }}><option value={currentYear}>{currentYear}</option><option value={currentYear - 1}>{currentYear - 1}</option><option value={currentYear + 1}>{currentYear + 1}</option></select></div>{balanceLoading ? <div className="lms-loading">Loading leave balance...</div> : balance.length ? <div className="lms-balance-grid">{balance.map((item) => <div className="lms-balance-card" key={`${item.leave_type_id}-${item.year}`}><span>{display(item.leave_type_name, "Leave type")}</span><strong>{display(item.remaining_leaves, "-")}</strong><small>remaining of {display(item.annual_quota, "-")}</small><p>{display(item.leaves_taken, "0")} days taken</p></div>)}</div> : <div className="lms-empty">No balance data returned for {balanceYear}.</div>}</div>}
             {activeSection === "manager" && <div className="lms-panel lms-manager-panel"><span className="lms-kicker">Read-only information</span><h2>Your manager</h2>{manager ? <><strong>{display(manager.name)}</strong><span>{display(manager.email)}</span><p>Your manager is resolved by the LMS from your authenticated account. It cannot be changed from this form.</p></> : <div className="lms-empty">Manager information is unavailable.</div>}</div>}
             {activeSection === "approvals" && <div className="lms-panel">
               <div className="lms-panel-heading">
                 <div><span className="lms-kicker">Assigned to you</span><h2>Approval inbox</h2></div>
-                <div className="lms-manager-controls">
-                  <label className="lms-visually-hidden" htmlFor="lms-approval-filter">Approval status</label>
-                  <select id="lms-approval-filter" value={approvalType} onChange={(event) => { setApprovalType(event.target.value); setApprovalPage(1); }}>
-                    <option value="pending-approvals">Pending</option><option value="approved-leaves">Approved</option><option value="rejected-leaves">Rejected</option>
-                  </select>
-                  <button className="lms-button lms-button-secondary" onClick={refreshAll} disabled={submitting || approvalLoading || cancellationQueueLoading}>Refresh</button>
-                </div>
+                <button className="lms-button lms-button-secondary" onClick={refreshAll} disabled={submitting || approvalLoading || cancellationQueueLoading}>Refresh</button>
               </div>
               <p className="lms-muted lms-panel-copy">These requests are restricted by the server to work assigned to your authenticated email.</p>
-              <ReferenceSearch id="lms-approval-reference" label="Search approval inbox by leave reference" value={approvalLeaveReference} onChange={setApprovalLeaveReference} onSubmit={(event) => searchLeaveReference(event, approvalLeaveReference)} loading={detailsLoading} />
-              <p className="lms-muted lms-panel-copy">Reference search opens read-only details. Approval actions remain available only for requests in your assigned inbox.</p>
-              {approvalLoading ? <div className="lms-loading">Loading approval requests...</div> : <ApprovalCards requests={approvalRequests} onDecision={handleDecision} onDetails={showDetails} onDownload={handleDocumentDownload} downloading={downloadingDocument} />}
-              <div className="lms-pagination"><button disabled={approvalPage === 1 || approvalLoading} onClick={() => setApprovalPage(approvalPage - 1)}>Previous</button><span>Page {approvalPage}</span><button disabled={approvalRequests.length < LIMIT || approvalLoading} onClick={() => setApprovalPage(approvalPage + 1)}>Next</button></div>
-              <div className="lms-subsection">
+              <div className="lms-toolbar">
+                <ReferenceSearch id="lms-approval-reference" label="Search approval inbox by leave reference" value={approvalLeaveReference} onChange={setApprovalLeaveReference} />
+                <div className="lms-filter-tabs" aria-label="Approval queues">
+                  {[["pending-approvals", "Pending"], ["approved-leaves", "Approved"], ["rejected-leaves", "Rejected"]].map(([value, label]) => <button key={value} type="button" className={approvalType === value ? "active" : ""} aria-pressed={approvalType === value} onClick={() => { setApprovalType(value); setApprovalPage(1); loadApprovals(value, 1); }}>{label}</button>)}
+                  <button type="button" onClick={() => {
+                    loadManagerCancellationRequests(1);
+                    document.getElementById("lms-cancellation-inbox")?.scrollIntoView({ behavior: "smooth" });
+                  }}>Cancellation requests</button>
+                </div>
+              </div>
+              {approvalLoading ? <div className="lms-loading">Loading approval requests...</div> : <ApprovalCards requests={filteredApprovalRequests} onDecision={handleDecision} onDetails={showDetails} onDownload={handleDocumentDownload} downloading={downloadingDocument} />}
+              <div className="lms-pagination"><button disabled={approvalPage === 1 || approvalLoading} onClick={() => { const nextPage = approvalPage - 1; setApprovalPage(nextPage); loadApprovals(approvalType, nextPage); }}>Previous</button><span>Page {approvalPage}</span><button disabled={approvalRequests.length < LIMIT || approvalLoading} onClick={() => { const nextPage = approvalPage + 1; setApprovalPage(nextPage); loadApprovals(approvalType, nextPage); }}>Next</button></div>
+              <div className="lms-subsection" id="lms-cancellation-inbox">
                 <div className="lms-panel-heading"><div><span className="lms-kicker">Leave cancellation</span><h3>Cancellation inbox</h3></div></div>
                 {cancellationQueueLoading ? <div className="lms-loading">Loading cancellation requests...</div> : <CancellationCards requests={managerCancellationRequests} manager onDecision={handleDecision} />}
-                <div className="lms-pagination"><button disabled={cancellationInboxPage === 1 || cancellationQueueLoading} onClick={() => setCancellationInboxPage(cancellationInboxPage - 1)}>Previous</button><span>Page {cancellationInboxPage}</span><button disabled={managerCancellationRequests.length < LIMIT || cancellationQueueLoading} onClick={() => setCancellationInboxPage(cancellationInboxPage + 1)}>Next</button></div>
+                <div className="lms-pagination"><button disabled={cancellationInboxPage === 1 || cancellationQueueLoading} onClick={() => { const nextPage = cancellationInboxPage - 1; setCancellationInboxPage(nextPage); loadManagerCancellationRequests(nextPage); }}>Previous</button><span>Page {cancellationInboxPage}</span><button disabled={managerCancellationRequests.length < LIMIT || cancellationQueueLoading} onClick={() => { const nextPage = cancellationInboxPage + 1; setCancellationInboxPage(nextPage); loadManagerCancellationRequests(nextPage); }}>Next</button></div>
               </div>
             </div>}
           </>}
