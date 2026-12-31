@@ -18,6 +18,7 @@ jobs:
 
         env:
             REACT_APP_API_BASE_URL: ${{ secrets.REACT_APP_API_BASE_URL }}
+            CPANEL_SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || vars.CPANEL_SSH_PORT || '22' }}
 
         steps:
             - name: Checkout code
@@ -50,7 +51,7 @@ jobs:
             
             # Upload in versions folder like versions/version-1, version-2
             - name: Upload release
-              uses: appleboy/scp-action@v0.1.6
+              uses: appleboy/scp-action@v1.0.0
               with:
                 host: ${{ secrets.CPANEL_HOST }}
                 username: ${{ secrets.CPANEL_USER }}
@@ -60,7 +61,7 @@ jobs:
                
 
             - name: Check the Deployment marker file
-              uses: appleboy/ssh-action@v1.0.3
+              uses: appleboy/ssh-action@v1.2.0
               with:
                   host: ${{ secrets.CPANEL_HOST }}
                   username: ${{ secrets.CPANEL_USER }}
@@ -75,7 +76,7 @@ jobs:
                         fi
 
             - name: Set the permissions to the deployed files
-              uses: appleboy/ssh-action@v1.0.3
+              uses: appleboy/ssh-action@v1.2.0
               with:
                   host: ${{ secrets.CPANEL_HOST }}
                   username: ${{ secrets.CPANEL_USER }}
@@ -86,7 +87,7 @@ jobs:
                         echo "Set permissions to 755 for all files in $DEPLOY_PATH"
 
             - name: Activate Release and Set Current Symlink and Permissions
-              uses: appleboy/ssh-action@v1.0.3
+              uses: appleboy/ssh-action@v1.2.0
               with:
                   host: ${{ secrets.CPANEL_HOST }}
                   username: ${{ secrets.CPANEL_USER }}
@@ -104,7 +105,7 @@ jobs:
                         echo "Activated version-${{ github.run_number }} as the current release."
 
             - name: Final Deployment Check
-              uses: appleboy/ssh-action@v1.0.3
+              uses: appleboy/ssh-action@v1.2.0
               with:
                   host: ${{ secrets.CPANEL_HOST }}
                   username: ${{ secrets.CPANEL_USER }}
@@ -120,7 +121,7 @@ jobs:
                         fi
 
             - name: Clean up old versions (Keep latest 5)
-              uses: appleboy/ssh-action@v1.0.3
+              uses: appleboy/ssh-action@v1.2.0
               with:
                     host: ${{ secrets.CPANEL_HOST }}
                     username: ${{ secrets.CPANEL_USER }}
